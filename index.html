@@ -231,7 +231,7 @@
     transition:max-height .8s ease, opacity .6s ease .15s, transform .6s ease .15s;
     text-align:left;
   }
-  .letter.open{ max-height:1600px; opacity:1; transform:none; }
+  .letter.open{ max-height:2000px; opacity:1; transform:none; }
   .letter-paper{
     background:linear-gradient(180deg,#fffef9,#fff8f2); border-radius:16px; box-shadow:var(--shadow);
     padding:34px 28px 30px; margin-top:26px; position:relative;
@@ -239,6 +239,12 @@
   }
   .letter-paper h3{ margin:0 0 16px; font-size:1.7rem; color:var(--pink-deep); font-weight:600; }
   .letter-paper p{ line-height:1.95; margin:0 0 14px; font-size:1.02rem; }
+  .letter-paper .letter-quote{
+    text-align:center; max-width:32ch; margin:30px auto 24px;
+    font-family:Georgia,"Times New Roman",serif; font-style:italic;
+    font-size:1.2rem; line-height:1.75; color:var(--pink-deep);
+  }
+  .letter-quote .fl{ display:block; width:20px; height:20px; margin:0 auto 12px; color:#f27aa5; }
   .letter-paper .sign{ margin-top:24px; font-size:1.45rem; color:var(--pink-deep); line-height:1.4; }
 
   /* ---------- cake ---------- */
@@ -510,6 +516,7 @@
         <p>selamat bertambah umur yaa. inget, sekarang kamu dah tua — 21 tahun loh. tapi anehnya, makin tua ko makin lucu aja cii</p>
         <p>di umur yang baru ini aku doain kamu sehat trus, bahagia trus, dan semua yang kamu harapin semoga kesampaian. semoga tahun ini jadi tahun yang baik banget buat kamu yaa.</p>
         <p>dan... ada satu harapan kecil dari aku. semoga suatu hari nanti aku bisa jadi pasangan kamu yaa. ngga maksa ko, aku cuma berharap sambil tetep jadi orang yang ngeselin di hidup kamu.</p>
+        <blockquote class="letter-quote"><svg class="fl" viewBox="0 0 40 40" aria-hidden="true"><use href="#fl" width="40" height="40"/></svg>&ldquo;di perjalanan yang panjang ini, jangan jadi milik siapapun dulu ya&rdquo;</blockquote>
         <p>selamat ulang tahun sekali lagii ya titaa, nikmatin harimu yaa.</p>
         <p class="sign script">orang ngeselin<svg class="fl " viewBox="0 0 40 40" aria-hidden="true"><use href="#fl" width="40" height="40"/></svg></p>
       </div>
@@ -696,6 +703,42 @@
   var musicLabel = document.getElementById("musicLabel");
   songAudio.volume = 0.45;
 
+  /* Perbaikan tipe audio: kalau file ini diekspor jadi satu file HTML,
+     MP3-nya ter-embed sebagai data URI, tapi tipenya kadang tertulis
+     "application/octet-stream" dan browser menolak memutarnya.
+     Koreksi tipenya jadi audio/mpeg sebelum lagu dimainkan. */
+  function ensurePlayableSrc(){
+    var src = songAudio.getAttribute("src") || "";
+    if (src.slice(0, 5) === "data:" && src.slice(0, 11) !== "data:audio/") {
+      var semi = src.indexOf(";");
+      if (semi > 0) {
+        songAudio.setAttribute("src", "data:audio/mpeg" + src.slice(semi));
+        songAudio.load();
+        return true;
+      }
+    }
+    return false;
+  }
+  ensurePlayableSrc();
+
+  /* Cadangan terakhir: kalau data URI tetap gagal dimuat, ubah jadi
+     Blob URL bertipe audio/mpeg lalu muat ulang. */
+  var audioBlobTried = false;
+  songAudio.addEventListener("error", function(){
+    if (audioBlobTried) return;
+    var src = songAudio.getAttribute("src") || "";
+    var comma = src.indexOf(",");
+    if (src.slice(0, 5) !== "data:" || comma < 0) return;
+    audioBlobTried = true;
+    try {
+      var bin = atob(src.slice(comma + 1));
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      songAudio.src = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+      songAudio.load();
+    } catch (e) { /* biarkan tombol play mencoba lagi */ }
+  });
+
   function fmtTime(t){
     if (!isFinite(t) || t < 0) t = 0;
     var m = Math.floor(t / 60), sec = Math.floor(t % 60);
@@ -726,11 +769,22 @@
       musicLabel.style.opacity = "0.75";
     }
   }
+  var playRetried = false;
   function tryPlayMusic(){
     songAudio.muted = false;
     if (songAudio.volume === 0) songAudio.volume = 0.45;
+    ensurePlayableSrc();
     var pr = songAudio.play();
-    if (pr && pr.catch) pr.catch(function(){ syncMusicBtn(); });
+    if (pr && pr.catch) pr.catch(function(){
+      if (!playRetried) {
+        playRetried = true;
+        ensurePlayableSrc();
+        var pr2 = songAudio.play();
+        if (pr2 && pr2.catch) pr2.catch(function(){ syncMusicBtn(); });
+      } else {
+        syncMusicBtn();
+      }
+    });
     syncMusicBtn();
   }
   songToggle.addEventListener("click", function(){
